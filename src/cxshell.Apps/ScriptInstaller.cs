@@ -64,12 +64,15 @@ public sealed class ScriptInstaller : IInstaller
     }
 
     /// <summary>Delete the paths a publisher uninstaller targets: binary, its -uninstall helper,
-    /// and the app's share dir. Config (~/.config/&lt;idLeaf&gt;) is left in place by default.</summary>
+    /// and the app's share dir. Config (~/.config/&lt;idLeaf&gt;) is left in place by default.
+    /// Publishers name the helper both ways — ServerHub drops <c>&lt;exe&gt;-uninstall</c> while
+    /// lazycaddy/cxnet/cxgpu/cxagent drop <c>&lt;exe&gt;-uninstall.sh</c> — so remove both.</summary>
     public static void KnownPathRemove(string home, string exe, string idLeaf)
     {
         var bin = Path.Combine(home, ".local", "bin");
         TryDeleteFile(Path.Combine(bin, exe));
         TryDeleteFile(Path.Combine(bin, $"{exe}-uninstall"));
+        TryDeleteFile(Path.Combine(bin, $"{exe}-uninstall.sh"));
         TryDeleteDir(Path.Combine(home, ".local", "share", idLeaf));
     }
 
