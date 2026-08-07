@@ -17,7 +17,10 @@ public class CatalogTests
         Assert.Contains("org.dotos.lazynuget", ids);
         Assert.Contains("org.dotos.serverhub", ids);
         Assert.Contains("org.dotos.lazycaddy", ids);
-        Assert.Equal(7, apps.Count);
+        Assert.Contains("org.dotos.cxnet", ids);
+        Assert.Contains("org.dotos.cxgpu", ids);
+        Assert.Contains("org.dotos.cxagent", ids);
+        Assert.Equal(10, apps.Count);
     }
 
     [Fact]

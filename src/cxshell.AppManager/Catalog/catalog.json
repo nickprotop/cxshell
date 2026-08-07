@@ -124,6 +124,60 @@
           "uri": "source+git:https://github.com/nickprotop/lazycaddy?ref=master",
           "build": { "steps": [ { "run": "dotnet publish lazycaddy.csproj -c Release -o out --self-contained -r linux-{arch}" } ], "artifact": "out", "exe": "lazycaddy", "net": true } }
       ]
+    },
+    {
+      "id": "org.dotos.cxnet",
+      "name": "Network Monitor",
+      "summary": "Real-time network throughput monitor",
+      "descriptionHtml": "<h2>Network Monitor (cxnet)</h2><p>A real-time network throughput monitor for the terminal: per-interface upload and download rates with live graphs and history, built with SharpConsoleUI.</p>",
+      "icon": "",
+      "categories": ["Network", "Monitor", "System"],
+      "group": "System",
+      "order": 80,
+      "homepage": "https://github.com/nickprotop/cxnet",
+      "sources": [
+        { "kind": "binary", "label": "Prebuilt binary (installer)",
+          "uri": "binary+github-release:nickprotop/cxnet?installer=install.sh&uninstaller=uninstall.sh&exe=cxnet" },
+        { "kind": "source", "label": "Build from source",
+          "uri": "source+git:https://github.com/nickprotop/cxnet?ref=main",
+          "build": { "steps": [ { "run": "dotnet publish cxnet/cxnet.csproj -c Release -o out --self-contained -r linux-{arch}" } ], "artifact": "out", "exe": "cxnet", "net": true } }
+      ]
+    },
+    {
+      "id": "org.dotos.cxgpu",
+      "name": "GPU Monitor",
+      "summary": "Multi-vendor GPU monitor (NVIDIA & AMD)",
+      "descriptionHtml": "<h2>GPU Monitor (cxgpu)</h2><p>A multi-vendor GPU monitor for the terminal supporting both NVIDIA and AMD: live utilisation, memory, temperature and clocks with graphs and gauges, built on SharpConsoleUI.</p>",
+      "icon": "",
+      "categories": ["System", "Monitor"],
+      "group": "System",
+      "order": 90,
+      "homepage": "https://github.com/nickprotop/cxgpu",
+      "sources": [
+        { "kind": "binary", "label": "Prebuilt binary (installer)",
+          "uri": "binary+github-release:nickprotop/cxgpu?installer=install.sh&uninstaller=uninstall.sh&exe=cxgpu" },
+        { "kind": "source", "label": "Build from source",
+          "uri": "source+git:https://github.com/nickprotop/cxgpu?ref=main",
+          "build": { "steps": [ { "run": "dotnet publish cxgpu.csproj -c Release -o out --self-contained -r linux-{arch}" } ], "artifact": "out", "exe": "cxgpu", "net": true } }
+      ]
+    },
+    {
+      "id": "org.dotos.cxagent",
+      "name": "Agent",
+      "summary": "Terminal AI coding agent",
+      "descriptionHtml": "<h2>Agent (cxagent)</h2><p>A terminal AI coding agent: a single-agent loop with permission-gated file, shell and HTTP tools, so every action the agent takes is asked for before it runs.</p>",
+      "icon": "",
+      "categories": ["Development", "Utility"],
+      "group": "Accessories",
+      "order": 100,
+      "homepage": "https://github.com/nickprotop/cxagent",
+      "sources": [
+        { "kind": "binary", "label": "Prebuilt binary (installer)",
+          "uri": "binary+github-release:nickprotop/cxagent?installer=install.sh&uninstaller=uninstall.sh&exe=cxagent" },
+        { "kind": "source", "label": "Build from source",
+          "uri": "source+git:https://github.com/nickprotop/cxagent?ref=master",
+          "build": { "steps": [ { "run": "dotnet publish cxagent/cxagent.csproj -c Release -o out --self-contained -r linux-{arch}" } ], "artifact": "out", "exe": "cxagent", "net": true } }
+      ]
     }
   ]
 }
