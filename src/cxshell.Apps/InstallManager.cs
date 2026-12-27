@@ -56,7 +56,7 @@ public sealed class InstallManager
         var installer = _installers.FirstOrDefault(i => i.CanHandle(source));
         if (installer == null) return false;
         var latest = await installer.QueryLatestVersionAsync(source, ct);
-        return latest != null && !string.Equals(latest, entry.Version, StringComparison.Ordinal);
+        return latest != null && !SourceVersion.IsSame(entry.Version, latest);
     }
 
     /// <summary>Reinstall from the installed app's recorded source (its update channel).</summary>

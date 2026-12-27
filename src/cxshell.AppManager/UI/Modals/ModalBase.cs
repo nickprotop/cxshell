@@ -1,6 +1,7 @@
 using SharpConsoleUI;
 using SharpConsoleUI.Builders;
 using SharpConsoleUI.Drawing;
+using cxshell.Shared;
 
 namespace cxshell.AppManager.UI.Modals;
 
@@ -51,7 +52,8 @@ public abstract class ModalBase<TResult> where TResult : notnull
         var title = GetTitle();
         if (!string.IsNullOrEmpty(title)) builder.WithTitle(title);
 
-        var (w, h) = GetSize();
+        var size = GetSize();
+        var (w, h) = WindowFit.Fit(WindowSystem, size.width, size.height);
         builder.WithSize(w, h).Centered();
 
         if (ParentWindow != null) builder.WithParent(ParentWindow);

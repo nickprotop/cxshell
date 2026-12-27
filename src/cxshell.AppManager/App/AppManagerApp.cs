@@ -10,6 +10,7 @@ using SharpConsoleUI.Windows;
 using cxshell.AppManager.Catalog;
 using cxshell.Apps;
 using cxshell.AppManager.UI.Modals;
+using cxshell.Shared;
 using Ctl = SharpConsoleUI.Builders.Controls;
 
 namespace cxshell.AppManager.App;
@@ -36,6 +37,7 @@ public sealed class AppManagerApp
     private string _filter = "All";
     private AppView? _selected;
     private bool _busy;
+    private int _loadNumber; // a newer load makes the results of an older one obsolete
 
     /// <summary>
     /// Open the App Manager as an in-process window on the shell's window system (built-in entry,
@@ -75,12 +77,15 @@ public sealed class AppManagerApp
         Build();
         ws.AddWindow(_window);
         ws.SetActiveWindow(_window);
+        _window.FocusManager.SetFocus(_list, FocusReason.Programmatic); // arrow keys choose an app at once
         // Fire-and-forget the initial catalog load on the UI thread; the window is already shown.
         _ = LoadAsync();
     }
 
     private void Build()
     {
+        var (width, height) = WindowFit.Fit(_ws, 100, 32);
+
         // Match the cx app family palette (cxfiles): dark-blue vertical gradient.
         var gradient = ColorGradient.FromColors(new Color(25, 32, 52), new Color(7, 7, 13));
 
@@ -131,14 +136,13 @@ public sealed class AppManagerApp
         // above the html detail (fills remaining height, scrolls). The grid itself
         // fills all vertical space between the tabs (top) and the status bar (bottom).
         var grid = Ctl.HorizontalGrid()
-            .Column(col => col.Width(34).Add(_list))
+            .Column(col => col.Width(Math.Min(34, width / 3)).Add(_list))
             .Column(col => col.Flex(1.0).Add(_toolbar).Add(_detail))
             .WithSplitterAfter(0)
             .Build();
         grid.VerticalAlignment = VerticalAlignment.Fill;
 
         _statusLine = Ctl.StatusBar().Build();
-        _statusLine.AddRightText("[grey50]F5[/] Refresh   [grey50]Enter[/] Open   [grey50]Esc[/] Quit");
 
         // A normal, centered desktop window — the App Manager runs in-process inside the shell
         // (not as a standalone full-surface app), so it keeps its title bar and is movable/
@@ -147,7 +151,7 @@ public sealed class AppManagerApp
             .WithTitle("App Manager")
             .WithBorderStyle(BorderStyle.Rounded)
             .WithBorderColor(Color.Grey27)
-            .WithSize(100, 32)
+            .WithSize(width, height)
             .Centered()
             .WithBackgroundGradient(gradient, GradientDirection.Vertical)
             .AddControl(tabs)
@@ -170,25 +174,30 @@ public sealed class AppManagerApp
     {
         try
         {
+            var load = ++_loadNumber;
             var views = await _state.GetAppsAsync();
+            // The list first: the update checks need the network and can take a while.
+            _ws.EnqueueOnUIThread(() => ShowApps(load, views, checking: true));
             views = await _state.WithUpdateChecksAsync(views);
-            _ws.EnqueueOnUIThread(() =>
-            {
-                _views = views.ToList();
-                // Keep the selection on the same app id across reloads, if still present.
-                var keepId = _selected?.Entry.Id;
-                RefreshList();
-                if (keepId != null)
-                    _selected = _views.FirstOrDefault(v => v.Entry.Id == keepId) ?? _selected;
-                if (_selected != null) ShowDetail(_selected);
-                UpdateToolbar();
-                UpdateStatusLine();
-            });
+            _ws.EnqueueOnUIThread(() => ShowApps(load, views, checking: false));
         }
         catch (Exception ex)
         {
-            _ws.EnqueueOnUIThread(() => SetStatus($"[red]Catalog error: {ex.Message}[/]"));
+            _ws.EnqueueOnUIThread(() => SetStatus($"[red]Catalog error: {MarkupParser.Escape(ex.Message)}[/]"));
         }
+    }
+
+    private void ShowApps(int load, IReadOnlyList<AppView> views, bool checking)
+    {
+        if (load != _loadNumber) return;
+        _views = views.ToList();
+        // Keep the selection on the same app id across reloads, if still present.
+        if (_selected != null)
+            _selected = _views.FirstOrDefault(v => v.Entry.Id == _selected.Entry.Id) ?? _selected;
+        RefreshList();
+        if (_selected != null) ShowDetail(_selected);
+        UpdateToolbar();
+        UpdateStatusLine(checking);
     }
 
     private IEnumerable<AppView> Filtered() => _filter switch
@@ -201,12 +210,16 @@ public sealed class AppManagerApp
 
     private void RefreshList()
     {
+        var keepId = _selected?.Entry.Id;
         _list.ClearItems();
-        foreach (var v in Filtered())
+        var shown = Filtered().ToList();
+        foreach (var v in shown)
         {
             var (glyph, color) = Badge(v.Status);
             _list.AddItem(new ListItem(v.Entry.Name, glyph, color) { Tag = v.Entry.Id });
         }
+        var keep = shown.FindIndex(v => v.Entry.Id == keepId);
+        if (keep >= 0) _list.SelectedIndex = keep;
     }
 
     private static (string glyph, Color color) Badge(AppStatus s) => s switch
@@ -277,10 +290,25 @@ public sealed class AppManagerApp
         if (!string.IsNullOrWhiteSpace(v.Entry.Homepage))
         {
             _toolbar.AddItem(new SeparatorControl());
-            AddToolbarButton("⊕ Homepage", () => { /* surfaced in the detail pane link */ });
+            AddToolbarButton("⊕ Homepage", () => OpenHomepage(v));
         }
 
     }
+
+    private void OpenHomepage(AppView v)
+    {
+        var url = v.Entry.Homepage!;
+        // Over SSH there is no browser to open, so the link goes to the clipboard instead.
+        var opened = HasDesktop() && UrlLauncher.TryOpen(url);
+        if (!opened) ClipboardHelper.SetText(url);
+        _ws.NotificationStateService.ShowNotification(v.Entry.Name,
+            opened ? $"Opening {url}" : $"Link copied: {url}", NotificationSeverity.Info);
+    }
+
+    private static bool HasDesktop() =>
+        !OperatingSystem.IsLinux()
+        || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
+        || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
 
     // --- Operations --------------------------------------------------------------------------
 
@@ -326,6 +354,7 @@ public sealed class AppManagerApp
         finally
         {
             _busy = false;
+            UpdateToolbar();
             if (ran) await LoadAsync();
         }
     }
@@ -351,6 +380,7 @@ public sealed class AppManagerApp
         finally
         {
             _busy = false;
+            UpdateToolbar();
             await LoadAsync();
         }
     }
@@ -390,6 +420,7 @@ public sealed class AppManagerApp
         finally
         {
             _busy = false;
+            UpdateToolbar();
             if (ran) await LoadAsync();
         }
     }
@@ -444,11 +475,15 @@ public sealed class AppManagerApp
         _statusLine.AddLeftText(markup);
     }
 
-    private void UpdateStatusLine()
+    private void UpdateStatusLine(bool checking)
     {
         int total = _views.Count;
         int installed = _views.Count(v => v.Status != AppStatus.Available);
         int updates = _views.Count(v => v.Status == AppStatus.UpdateAvailable);
-        SetStatus($"[dim]{total} apps · {installed} installed · {updates} updates · [/][bold]F5[/][dim] refresh · [/][bold]Esc[/][dim] quit[/]");
+        int unchecked_ = _views.Count(v => v.UpdateCheckFailed);
+        var updateText = checking ? "checking for updates…"
+            : unchecked_ > 0 ? $"{updates} updates, {unchecked_} not checked"
+            : $"{updates} updates";
+        SetStatus($"[dim]{total} apps · {installed} installed · {updateText} · [/][bold]Tab[/][dim] actions · [/][bold]F5[/][dim] refresh · [/][bold]Esc[/][dim] close[/]");
     }
 }

@@ -1,6 +1,7 @@
 using SharpConsoleUI;
 using SharpConsoleUI.Builders;
 using SharpConsoleUI.Windows;
+using cxshell.Shared;
 
 namespace cxshell.Terminal;
 
@@ -13,9 +14,10 @@ public static class TerminalWindow
             .WithWorkingDirectory(workingDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
             .Build();
 
+        var (width, height) = WindowFit.Fit(windowSystem, 100, 30);
         var window = new WindowBuilder(windowSystem)
             .WithTitle("Terminal")
-            .WithSize(100, 30)
+            .WithSize(width, height)
             .Centered()
             .AddControl(terminal)
             .OnClosed((sender, e) => terminal.Dispose())

@@ -25,7 +25,8 @@ public sealed class ScriptInstaller : IInstaller
         var exe = source.Exe ?? idLeaf;
 
         var (scriptPath, tag) = await DownloadScriptAsync(source, installerAsset, progress, ct);
-        await RunScriptAsync(scriptPath, feedYes: false, progress, ct);
+        try { await RunScriptAsync(scriptPath, feedYes: false, progress, ct); }
+        finally { TryDeleteFile(scriptPath); }
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var execPath = Path.Combine(home, ".local", "bin", exe);
@@ -51,10 +52,17 @@ public sealed class ScriptInstaller : IInstaller
             try
             {
                 var (scriptPath, _) = await DownloadScriptAsync(source, asset, progress, ct);
-                await RunScriptAsync(scriptPath, feedYes: true, progress, ct);
+                var startupFiles = ShellStartupFiles.Remember(home);
+                try { await RunScriptAsync(scriptPath, feedYes: true, progress, ct); }
+                finally
+                {
+                    foreach (var file in startupFiles.PutBack())
+                        progress.Report(new($"Put back the lines the uninstaller removed from {file}"));
+                    TryDeleteFile(scriptPath);
+                }
                 return;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 progress.Report(new($"uninstaller failed ({ex.Message}); removing known paths"));
             }
@@ -90,8 +98,27 @@ public sealed class ScriptInstaller : IInstaller
         var tmp = Path.Combine(Path.GetTempPath(), $"dotos-{Guid.NewGuid():N}-{asset}");
         var bytes = await _http.GetByteArrayAsync(url, ct);
         await File.WriteAllBytesAsync(tmp, bytes, ct);
+        try
+        {
+            ReleaseChecksums.Check(await DownloadSumsAsync(source, tag, ct), asset, tmp, progress);
+        }
+        catch
+        {
+            TryDeleteFile(tmp);
+            throw;
+        }
         Chmod755(tmp);
         return (tmp, tag);
+    }
+
+    /// <summary>The release's checksum file, or null when it has none.</summary>
+    private async Task<string?> DownloadSumsAsync(AppSource source, string tag, CancellationToken ct)
+    {
+        var url = $"https://github.com/{source.Locator}/releases/download/{tag}/{ReleaseChecksums.FileName}";
+        using var resp = await _http.GetAsync(url, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadAsStringAsync(ct);
     }
 
     private async Task<string> GitHubLatestTagAsync(AppSource source, CancellationToken ct)
@@ -111,6 +138,15 @@ public sealed class ScriptInstaller : IInstaller
         p?.WaitForExit();
     }
 
+    /// <summary>bash when the script asks for it: sh does not understand its <c>[[ ]]</c> tests.</summary>
+    private static string ShellFor(string scriptPath)
+    {
+        var first = File.ReadLines(scriptPath).FirstOrDefault() ?? "";
+        return first.StartsWith("#!", StringComparison.Ordinal) && first.Contains("bash") && File.Exists("/bin/bash")
+            ? "/bin/bash"
+            : "/bin/sh";
+    }
+
     /// <summary>Run a downloaded script. feedYes=true runs it under a pty answering "y" to
     /// /dev/tty prompts (for the interactive uninstaller); false runs it plainly (installer).</summary>
     internal static async Task RunScriptAsync(string scriptPath, bool feedYes,
@@ -118,7 +154,7 @@ public sealed class ScriptInstaller : IInstaller
     {
         var (exe, args) = feedYes
             ? ("/usr/bin/script", $"-qec \"yes y | {scriptPath}\" /dev/null")
-            : ("/bin/sh", $"\"{scriptPath}\"");
+            : (ShellFor(scriptPath), $"\"{scriptPath}\"");
 
         var psi = new ProcessStartInfo(exe, args)
         {
@@ -133,7 +169,7 @@ public sealed class ScriptInstaller : IInstaller
         p.ErrorDataReceived += (_, e) => { if (e.Data != null) progress.Report(new(e.Data)); };
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
-        await p.WaitForExitAsync(ct);
+        await ProcessRunner.WaitOrKillAsync(p, ct);
         if (p.ExitCode != 0)
             throw new InvalidOperationException($"script exited with code {p.ExitCode}");
     }

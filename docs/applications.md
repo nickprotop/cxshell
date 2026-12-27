@@ -117,6 +117,9 @@ The asset may be a bare executable **or** a compressed archive that is extracted
 Shared params: `archive=tar.gz|tar.xz|zip` (extract), `exe=<path-in-archive>`, `strip=<n>`,
 `sha256=<hex>` (integrity).
 
+Without `sha256`, a GitHub release is checked against its own `SHA256SUMS` file. A download that does not
+match is not installed. A release without that file installs, and the log says that it was not checked.
+
 ### Source (built on-device, **sandboxed**)
 
 | Scheme | Example |

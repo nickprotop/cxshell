@@ -89,6 +89,23 @@ public sealed class NoneSandbox : ISandbox
 
 internal static class ProcessRunner
 {
+    /// <summary>
+    /// Wait for a process, and stop it with everything it started when cancelled. Waiting alone would
+    /// only stop watching: the install would go on after the user was told it was cancelled.
+    /// </summary>
+    public static async Task WaitOrKillAsync(Process p, CancellationToken ct)
+    {
+        try
+        {
+            await p.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(entireProcessTree: true); } catch { /* it ended by itself */ }
+            throw;
+        }
+    }
+
     public static async Task RunAsync(string exe, IReadOnlyList<string> args, string cwd,
         Action<string> onLine, CancellationToken ct)
     {
@@ -100,13 +117,14 @@ internal static class ProcessRunner
             UseShellExecute = false,
         };
         foreach (var arg in args) psi.ArgumentList.Add(arg);
+        psi.Environment["GIT_TERMINAL_PROMPT"] = "0"; // a password prompt would wait behind the desktop
 
         using var p = Process.Start(psi) ?? throw new InvalidOperationException($"failed to start {exe}");
         p.OutputDataReceived += (_, e) => { if (e.Data != null) onLine(e.Data); };
         p.ErrorDataReceived += (_, e) => { if (e.Data != null) onLine(e.Data); };
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
-        await p.WaitForExitAsync(ct);
+        await WaitOrKillAsync(p, ct);
         if (p.ExitCode != 0)
             throw new InvalidOperationException($"{exe} exited {p.ExitCode}");
     }

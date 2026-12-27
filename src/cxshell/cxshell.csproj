@@ -6,7 +6,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="!Exists('..\..\..\ConsoleEx\SharpConsoleUI\SharpConsoleUI.csproj')">
-    <PackageReference Include="SharpConsoleUI" Version="2.8.0" />
+    <PackageReference Include="SharpConsoleUI" Version="2.15.3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -20,6 +20,7 @@
   <!-- Shared desktop chrome (start menu, panels, backgrounds) + settings persistence -->
   <ItemGroup>
     <Compile Include="..\Shared\DesktopPanels.cs" Link="Shared\DesktopPanels.cs" />
+    <Compile Include="..\Shared\WindowFit.cs" Link="Shared\WindowFit.cs" />
     <Compile Include="..\Shared\SettingsStore.cs" Link="Shared\SettingsStore.cs" />
   </ItemGroup>
 

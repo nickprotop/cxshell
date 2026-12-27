@@ -6,7 +6,8 @@ namespace cxshell.AppManager;
 public enum AppStatus { Available, Installed, UpdateAvailable }
 
 /// <summary>A catalog entry joined with its installed state.</summary>
-public sealed record AppView(CatalogEntry Entry, AppStatus Status, string? InstalledVersion);
+public sealed record AppView(CatalogEntry Entry, AppStatus Status, string? InstalledVersion,
+    bool UpdateCheckFailed = false);
 
 /// <summary>
 /// Joins the catalog with installed manifests to compute each app's status. Update detection is
@@ -41,19 +42,33 @@ public sealed class AppStateService
         return views.OrderBy(v => v.Entry.Order).ThenBy(v => v.Entry.Name).ToList();
     }
 
-    /// <summary>Re-check update availability for installed apps (mutates statuses).</summary>
+    /// <summary>How long one update check may take before it counts as failed.</summary>
+    private static readonly TimeSpan UpdateCheckTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Check installed apps for updates. A check that fails, because the machine is offline or GitHub
+    /// refuses more requests, marks that app and never hides the list.
+    /// </summary>
     public async Task<IReadOnlyList<AppView>> WithUpdateChecksAsync(
         IReadOnlyList<AppView> views, CancellationToken ct = default)
     {
-        var result = new List<AppView>(views.Count);
-        foreach (var v in views)
+        return await Task.WhenAll(views.Select(v => CheckForUpdateAsync(v, ct)));
+    }
+
+    private async Task<AppView> CheckForUpdateAsync(AppView view, CancellationToken ct)
+    {
+        if (view.Status != AppStatus.Installed) return view;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(UpdateCheckTimeout);
+        try
         {
-            if (v.Status == AppStatus.Installed &&
-                await _installer.IsUpdateAvailableAsync(v.Entry.Id, ct))
-                result.Add(v with { Status = AppStatus.UpdateAvailable });
-            else
-                result.Add(v);
+            return await _installer.IsUpdateAvailableAsync(view.Entry.Id, timeout.Token)
+                ? view with { Status = AppStatus.UpdateAvailable }
+                : view;
         }
-        return result;
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return view with { UpdateCheckFailed = true };
+        }
     }
 }

@@ -11,7 +11,7 @@
     <ProjectReference Include="..\..\..\ConsoleEx\SharpConsoleUI\SharpConsoleUI.csproj" />
   </ItemGroup>
   <ItemGroup Condition="!Exists('..\..\..\ConsoleEx\SharpConsoleUI\SharpConsoleUI.csproj')">
-    <PackageReference Include="SharpConsoleUI" Version="2.8.0" />
+    <PackageReference Include="SharpConsoleUI" Version="2.15.3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,6 +21,7 @@
   <!-- Shared desktop chrome -->
   <ItemGroup>
     <Compile Include="..\Shared\DesktopPanels.cs" Link="Shared\DesktopPanels.cs" />
+    <Compile Include="..\Shared\WindowFit.cs" Link="Shared\WindowFit.cs" />
   </ItemGroup>
 
   <!-- Embedded catalog (hardcoded repo now; swappable for an online index later) -->

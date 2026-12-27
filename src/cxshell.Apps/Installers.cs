@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace cxshell.Apps;
@@ -20,7 +19,8 @@ public interface IInstaller
     Task<InstallResult> InstallAsync(AppSource source, string idLeaf, string installRoot,
         IProgress<InstallProgress> progress, CancellationToken ct);
 
-    /// <summary>Best-effort latest available version for update checks (null if unknown).</summary>
+    /// <summary>Latest available version for update checks, null when the source has no versions.
+    /// Throws when it cannot be reached.</summary>
     Task<string?> QueryLatestVersionAsync(AppSource source, CancellationToken ct);
 }
 
@@ -39,7 +39,7 @@ public sealed class BinaryInstaller : IInstaller
     public async Task<InstallResult> InstallAsync(AppSource source, string idLeaf, string installRoot,
         IProgress<InstallProgress> progress, CancellationToken ct)
     {
-        var (downloadUrl, version) = await ResolveUrlAsync(source, ct);
+        var (downloadUrl, version, sumsUrl) = await ResolveUrlAsync(source, ct);
         var assetName = Path.GetFileName(downloadUrl);
 
         var tmp = Directory.CreateTempSubdirectory("dotos-install-");
@@ -48,7 +48,12 @@ public sealed class BinaryInstaller : IInstaller
             var assetPath = Path.Combine(tmp.FullName, "asset");
             await DownloadAsync(downloadUrl, assetName, assetPath, progress, ct);
 
-            if (source.Sha256 is { } sha) VerifySha256(assetPath, sha);
+            if (source.Sha256 is { } sha)
+                ReleaseChecksums.Verify(assetPath, sha);
+            else
+                ReleaseChecksums.Check(
+                    sumsUrl == null ? null : await _http.GetStringAsync(sumsUrl, ct),
+                    assetName, assetPath, progress);
 
             string execSrc;
             if (source.Archive == "none")
@@ -86,26 +91,25 @@ public sealed class BinaryInstaller : IInstaller
     {
         if (source.Scheme == "github-release")
         {
-            var (_, tag) = await GitHubLatestAsync(source, ct);
+            var (_, tag, _) = await GitHubLatestAsync(source, ct);
             return tag;
         }
         return source.VersionHint; // url: no version channel unless declared
     }
 
-    private async Task<(string url, string version)> ResolveUrlAsync(AppSource source, CancellationToken ct)
+    private async Task<(string url, string version, string? sumsUrl)> ResolveUrlAsync(AppSource source, CancellationToken ct)
     {
         if (source.Scheme == "url")
         {
             var url = AppSource.Expand(source.Locator, AppSource.CurrentArch, AppSource.CurrentOs,
                 source.VersionHint);
-            return (url, source.VersionHint ?? "0");
+            return (url, source.VersionHint ?? "0", null);
         }
         // github-release → resolve asset download URL from the (latest or pinned) release
-        var (assetUrl, tag) = await GitHubLatestAsync(source, ct);
-        return (assetUrl, tag);
+        return await GitHubLatestAsync(source, ct);
     }
 
-    private async Task<(string assetUrl, string tag)> GitHubLatestAsync(AppSource source, CancellationToken ct)
+    private async Task<(string assetUrl, string tag, string? sumsUrl)> GitHubLatestAsync(AppSource source, CancellationToken ct)
     {
         var repo = source.Locator; // owner/repo
         var apiUrl = source.Tag is { } t
@@ -122,12 +126,15 @@ public sealed class BinaryInstaller : IInstaller
 
         var assetPattern = AppSource.Expand(source.Asset ?? "",
             AppSource.CurrentArch, AppSource.CurrentOs, tag.TrimStart('v'));
+        string? assetUrl = null, sumsUrl = null;
         foreach (var asset in root.GetProperty("assets").EnumerateArray())
         {
             var name = asset.GetProperty("name").GetString() ?? "";
-            if (name == assetPattern)
-                return (asset.GetProperty("browser_download_url").GetString()!, tag);
+            var url = asset.GetProperty("browser_download_url").GetString();
+            if (name == assetPattern) assetUrl = url;
+            else if (name == ReleaseChecksums.FileName) sumsUrl = url;
         }
+        if (assetUrl != null) return (assetUrl, tag, sumsUrl);
         throw new FileNotFoundException($"No release asset matching '{assetPattern}' in {repo}@{tag}");
     }
 
@@ -195,14 +202,6 @@ public sealed class BinaryInstaller : IInstaller
         p.WaitForExit();
         if (p.ExitCode != 0)
             throw new InvalidOperationException($"tar failed: {p.StandardError.ReadToEnd()}");
-    }
-
-    private static void VerifySha256(string path, string expected)
-    {
-        using var fs = File.OpenRead(path);
-        var hash = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
-        if (!hash.Equals(expected.Trim().ToLowerInvariant(), StringComparison.Ordinal))
-            throw new InvalidOperationException("sha256 mismatch on downloaded asset");
     }
 
     private static void AtomicInstall(string src, string dest)
@@ -317,16 +316,11 @@ public sealed class SourceInstaller : IInstaller
     public async Task<string?> QueryLatestVersionAsync(AppSource source, CancellationToken ct)
     {
         if (source.Scheme != "git") return null;
-        try
-        {
-            var sb = new System.Text.StringBuilder();
-            await ProcessRunner.RunAsync("git",
-                new[] { "ls-remote", source.Locator, source.Ref ?? "HEAD" },
-                Path.GetTempPath(), l => sb.AppendLine(l), ct);
-            return sb.ToString().Split('\t').FirstOrDefault()?.Trim() is { Length: >= 12 } s
-                ? s[..12] : null;
-        }
-        catch { return null; }
+        var lines = new List<string>();
+        await ProcessRunner.RunAsync("git",
+            new[] { "ls-remote", source.Locator, source.Ref ?? "HEAD" },
+            Path.GetTempPath(), l => { lock (lines) lines.Add(l); }, ct);
+        return SourceVersion.FromLsRemote(lines, source.Ref);
     }
 
     /// <summary>Resolve a build step to an (exe, args) pair. {run} is argv-split; {script} runs a tree-relative script.</summary>
@@ -350,7 +344,7 @@ public sealed class SourceInstaller : IInstaller
             var sb = new System.Text.StringBuilder();
             await ProcessRunner.RunAsync("git", new[] { "-C", repo, "rev-parse", "--short", "HEAD" },
                 repo, l => sb.AppendLine(l), ct);
-            return "0.0.0+src." + sb.ToString().Trim();
+            return SourceVersion.Prefix + sb.ToString().Trim();
         }
         catch { return "0.0.0+src"; }
     }
