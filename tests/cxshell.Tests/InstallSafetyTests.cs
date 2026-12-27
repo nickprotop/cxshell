@@ -213,4 +213,40 @@ public class InstallSafetyTests : IDisposable
 
         Assert.True(Assert.Single(apps, a => a.Status == AppStatus.Installed).UpdateCheckFailed);
     }
+
+    // --- removing ---
+
+    private async Task Remove(string script)
+    {
+        Home("a=1\n");
+        File.WriteAllText(Path.Combine(_dir, ".local", "bin", "app"), "program");
+        Directory.CreateDirectory(Path.Combine(_dir, ".config", "app"));
+        await new ScriptInstaller(new HttpClient(new FakeGitHub().Release(Repo, "v2", ("uninstall.sh", Bytes(script)))), _dir)
+            .RemoveAsync(Source($"binary+github-release:{Repo}?installer=install.sh&uninstaller=uninstall.sh&exe=app"),
+                "app", new Log(_log), default).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.False(File.Exists(Path.Combine(_dir, ".local", "bin", "app")));
+        Assert.True(Directory.Exists(Path.Combine(_dir, ".config", "app")));
+    }
+
+    [Fact]
+    public async Task AnUninstallerThatAsksOnTheTerminal_NeitherWaitsNorLeavesTheProgram()
+    {
+        if (!File.Exists("/usr/bin/script")) return;
+        // What ServerHub published up to 0.0.49 does.
+        await Remove("""
+            #!/bin/bash
+            read -p "Continue? [y/N] " -n 1 -r < /dev/tty
+            if [[ ! $REPLY =~ ^[Yy]$ ]]; then echo cancelled; exit 0; fi
+            rm "$HOME/.local/bin/app"; rm -rf "$HOME/.config/app"
+            """);
+        Assert.Contains(_log, l => l.Contains("known paths"));
+    }
+
+    [Fact]
+    public async Task AnUninstallerIsToldNotToAsk()
+    {
+        if (!File.Exists("/usr/bin/script")) return;
+        await Remove("#!/bin/bash\n[ \"$1\" = --yes ] && rm \"$HOME/.local/bin/app\"\n");
+        Assert.DoesNotContain(_log, l => l.Contains("known paths"));
+    }
 }

@@ -12,7 +12,13 @@ namespace cxshell.Apps;
 public sealed class ScriptInstaller : IInstaller
 {
     private readonly HttpClient _http;
-    public ScriptInstaller(HttpClient http) => _http = http;
+    private readonly string _home;
+
+    public ScriptInstaller(HttpClient http, string? home = null)
+    {
+        _http = http;
+        _home = home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    }
 
     public bool CanHandle(AppSource s) =>
         s.Kind == SourceKind.Binary && s.Scheme == "github-release" && s.Installer != null;
@@ -25,10 +31,10 @@ public sealed class ScriptInstaller : IInstaller
         var exe = source.Exe ?? idLeaf;
 
         var (scriptPath, tag) = await DownloadScriptAsync(source, installerAsset, progress, ct);
-        try { await RunScriptAsync(scriptPath, feedYes: false, progress, ct); }
+        try { await RunScriptAsync(scriptPath, uninstall: false, progress, ct); }
         finally { TryDeleteFile(scriptPath); }
 
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = _home;
         var execPath = Path.Combine(home, ".local", "bin", exe);
         progress.Report(new($"Installed via {installerAsset} ({tag})", 1.0));
         return new InstallResult(execPath, tag);
@@ -40,12 +46,12 @@ public sealed class ScriptInstaller : IInstaller
         return tag;
     }
 
-    /// <summary>Remove a script-installed app: run the publisher uninstaller (pty-fed 'y'); on
-    /// any failure, fall back to deleting the known paths the uninstaller targets.</summary>
+    /// <summary>Remove a script-installed app: run the publisher uninstaller without questions. When
+    /// it fails, or ends without removing the program, delete the known paths it targets.</summary>
     public async Task RemoveAsync(AppSource source, string idLeaf,
         IProgress<InstallProgress> progress, CancellationToken ct)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = _home;
         var exe = source.Exe ?? idLeaf;
         if (source.Uninstaller is { } asset)
         {
@@ -53,14 +59,16 @@ public sealed class ScriptInstaller : IInstaller
             {
                 var (scriptPath, _) = await DownloadScriptAsync(source, asset, progress, ct);
                 var startupFiles = ShellStartupFiles.Remember(home);
-                try { await RunScriptAsync(scriptPath, feedYes: true, progress, ct); }
+                try { await RunScriptAsync(scriptPath, uninstall: true, progress, ct); }
                 finally
                 {
                     foreach (var file in startupFiles.PutBack())
                         progress.Report(new($"Put back the lines the uninstaller removed from {file}"));
                     TryDeleteFile(scriptPath);
                 }
-                return;
+                // An uninstaller that asks and gets no answer cancels, and can still report success.
+                if (!File.Exists(Path.Combine(home, ".local", "bin", exe))) return;
+                progress.Report(new("The uninstaller left the program in place; removing known paths"));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -147,26 +155,31 @@ public sealed class ScriptInstaller : IInstaller
             : "/bin/sh";
     }
 
-    /// <summary>Run a downloaded script. feedYes=true runs it under a pty answering "y" to
-    /// /dev/tty prompts (for the interactive uninstaller); false runs it plainly (installer).</summary>
-    internal static async Task RunScriptAsync(string scriptPath, bool feedYes,
+    /// <summary>
+    /// Run a downloaded script. An uninstaller gets <c>--yes</c> and a terminal of its own with nobody
+    /// at it: one that still asks would otherwise read the keys typed into cxshell, and wait for ever.
+    /// </summary>
+    private async Task RunScriptAsync(string scriptPath, bool uninstall,
         IProgress<InstallProgress> progress, CancellationToken ct)
     {
-        var (exe, args) = feedYes
-            ? ("/usr/bin/script", $"-qec \"yes y | {scriptPath}\" /dev/null")
-            : (ShellFor(scriptPath), $"\"{scriptPath}\"");
+        var exe = uninstall ? "/usr/bin/script" : ShellFor(scriptPath);
+        string[] args = uninstall
+            ? ["-qec", $"{ShellFor(scriptPath)} '{scriptPath}' --yes", "/dev/null"]
+            : [scriptPath];
 
         var psi = new ProcessStartInfo(exe, args)
         {
             UseShellExecute = false,
+            RedirectStandardInput = uninstall,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        psi.Environment["HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        psi.Environment["HOME"] = _home;
 
         using var p = Process.Start(psi) ?? throw new InvalidOperationException($"failed to start {exe}");
         p.OutputDataReceived += (_, e) => { if (e.Data != null) progress.Report(new(e.Data)); };
         p.ErrorDataReceived += (_, e) => { if (e.Data != null) progress.Report(new(e.Data)); };
+        if (uninstall) p.StandardInput.Close();
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         await ProcessRunner.WaitOrKillAsync(p, ct);
