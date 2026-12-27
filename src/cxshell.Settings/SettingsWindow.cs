@@ -27,7 +27,7 @@ public static class SettingsWindow
 
         reg.RegisterGroup("Desktop", new Color(120, 180, 255), g =>
         {
-            g.AddPage("Colors", icon: "◑", subtitle: "Customize theme colors",
+            g.AddPage("Colors", icon: "◑", subtitle: "Accent color",
                 content: panel => ColorsPage.Build(panel, windowSystem));
             g.AddPage("Background", icon: "▩", subtitle: "Desktop background and effects",
                 content: panel => DesktopBackgroundPage.Build(panel, windowSystem));

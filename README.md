@@ -46,10 +46,10 @@ To remove it later: `cxshell-uninstall.sh`
 
 ## What's inside
 
-- **Files** — browse, copy and manage your files in a windowed file manager.
+- **Files** — browse, open, copy, move, rename and delete files in a windowed file manager. Text files open in your `EDITOR`.
 - **Terminal** — a real shell in a window, inside the desktop.
 - **Settings** — colors, desktop background, tray, keyboard and mouse options.
-- **App Manager** — discover and install more apps with a click.
+- **App Manager** — discover and install more apps with a click. Downloads are checked against the checksums of their release.
 
 Open the **Start menu** to launch any of them, switch between windows from the **taskbar**, and
 keep an eye on the clock, network and battery in the **system tray**.

@@ -9,6 +9,7 @@ public static class ColorsPage
 {
     private static readonly (string Label, string Value)[] Accents =
     {
+        ("Theme default", Accent.ThemeDefault),
         ("Blue", "blue"), ("Green", "green"), ("Orange", "orange"),
         ("Pink", "pink"), ("Purple", "purple"),
     };
@@ -25,7 +26,7 @@ public static class ColorsPage
             .WithColor(new Color(60, 100, 160))
             .Build());
 
-        var saved = SettingsStore.GetString(ws, "colors.accent", "blue");
+        var saved = SettingsStore.GetString(ws, Accent.SettingKey, Accent.ThemeDefault);
         var selIndex = Math.Max(0, Array.FindIndex(Accents, a => a.Value == saved));
 
         var dd = Controls.Dropdown("Accent color");
@@ -34,18 +35,16 @@ public static class ColorsPage
             .SelectedIndex(selIndex)
             .OnSelectedValueChanged((_, value) =>
             {
-                if (value != null) SettingsStore.SetString(ws, "colors.accent", value);
+                if (value == null) return;
+                SettingsStore.SetString(ws, Accent.SettingKey, value);
+                Accent.Apply(ws);
             })
             .WithMargin(0, 1, 0, 1)
             .Build());
 
         panel.AddControl(Controls.Markup()
-            .AddLine("[bold]Theme palette preview[/]")
-            .AddLine("[on rgb(40,80,160)]  Window Active Border   [/]")
-            .AddLine("[on rgb(0,120,215)]  Button Background       [/]")
-            .AddLine("[on rgb(50,50,50)]  Menu Background          [/]")
-            .AddEmptyLine()
-            .AddLine("[dim]Accent is saved to your profile and applied on next launch.[/]")
+            .AddLine("[dim]Colors the active window, focused buttons and selected items.[/]")
+            .AddLine("[dim]It stays when you change the theme.[/]")
             .Build());
     }
 }

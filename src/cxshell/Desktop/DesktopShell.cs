@@ -13,6 +13,7 @@ using cxshell.Apps;
 using cxshell.Config;
 using cxshell.FileManager;
 using cxshell.Settings;
+using cxshell.Settings.Pages;
 using cxshell.Shared;
 using cxshell.Terminal;
 
@@ -91,6 +92,9 @@ public class DesktopShell
                 // Ignore — Ctrl+C handling is a nice-to-have, not essential
             }
 
+            Accent.Attach(_windowSystem);
+            // Here and not only in SettingsWindow.Open: the start menu's own "Settings..." opens the same dialog.
+            SettingsWindow.RegisterPages(_windowSystem);
             SetupTopStatusBar();
             RegisterApps();
             WatchAppsDir();
@@ -259,11 +263,12 @@ public class DesktopShell
             .WithWorkingDirectory(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
             .Build();
 
+        var (hostWidth, hostHeight) = WindowFit.Fit(_windowSystem, 100, 30);
         var builder = new WindowBuilder(_windowSystem)
             .WithTitle(entry.Name)
             .AddControl(terminal)
             .OnClosed((_, _) => terminal.Dispose());
-        builder = entry.Maximize ? builder.Maximized() : builder.WithSize(100, 30).Centered();
+        builder = entry.Maximize ? builder.Maximized() : builder.WithSize(hostWidth, hostHeight).Centered();
 
         var window = builder.Build();
         _windowSystem.AddWindow(window);
@@ -305,17 +310,13 @@ public class DesktopShell
 
     private void CreateDesktopWindow()
     {
-        var registry = _windowSystem.RegistryStateService;
-        if (registry != null)
-        {
-            var section = registry.OpenSection(RegistrySection);
-            var showWelcome = section.GetBool(ShowWelcomeKey, defaultValue: true);
-            if (!showWelcome)
-                return;
-        }
-
-        CreateWelcomeWindow();
+        if (ShowWelcomeOnStartup())
+            CreateWelcomeWindow();
     }
+
+    private bool ShowWelcomeOnStartup() =>
+        _windowSystem.RegistryStateService?.OpenSection(RegistrySection)
+            .GetBool(ShowWelcomeKey, defaultValue: true) ?? true;
 
     private void CreateWelcomeWindow()
     {
@@ -341,7 +342,7 @@ public class DesktopShell
             "[dim]in the Start menu under Applications and System.[/]"
         }));
 
-        var checkbox = new CheckboxControl("Show this window on startup", isChecked: true);
+        var checkbox = new CheckboxControl("Show this window on startup", isChecked: ShowWelcomeOnStartup());
         checkbox.Margin = new Margin(2, 1, 0, 0);
         checkbox.CheckedChanged += (_, isChecked) =>
         {
@@ -446,10 +447,12 @@ public class DesktopShell
 
     private void StartSystemTray()
     {
-        // Read persisted tray prefs (cxshell/Settings), falling back to config defaults.
-        _showClock = SettingsStore.GetBool(_windowSystem, "tray.showClock", _config.ShowClock);
-        _showNetwork = SettingsStore.GetBool(_windowSystem, "tray.showNetwork", _config.ShowNetworkStatus);
-        _showBattery = SettingsStore.GetBool(_windowSystem, "tray.showBattery", _config.ShowBatteryStatus);
+        ReadTrayPrefs();
+        TrayPage.Changed += () =>
+        {
+            ReadTrayPrefs();
+            UpdateTray();
+        };
 
         UpdateTray();
 
@@ -457,6 +460,19 @@ public class DesktopShell
         _trayTimer.Elapsed += (_, _) => UpdateTray();
         _trayTimer.AutoReset = true;
         _trayTimer.Start();
+    }
+
+    /// <summary>Read the persisted tray prefs (cxshell/Settings), falling back to config defaults.</summary>
+    private void ReadTrayPrefs()
+    {
+        _showClock = SettingsStore.GetBool(_windowSystem, "tray.showClock", _config.ShowClock);
+        _showNetwork = SettingsStore.GetBool(_windowSystem, "tray.showNetwork", _config.ShowNetworkStatus);
+        _showBattery = SettingsStore.GetBool(_windowSystem, "tray.showBattery", _config.ShowBatteryStatus);
+
+        // "clock" is the ConsoleEx default name for Elements.Clock().
+        if (_windowSystem.BottomPanel?.FindElement<ClockElement>("clock") is { } clock)
+            clock.Visible = _showClock;
+        _windowSystem.BottomPanel?.MarkDirty();
     }
 
     private void UpdateTray()
