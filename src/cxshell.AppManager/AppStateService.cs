@@ -7,7 +7,19 @@ public enum AppStatus { Available, Installed, UpdateAvailable }
 
 /// <summary>A catalog entry joined with its installed state.</summary>
 public sealed record AppView(CatalogEntry Entry, AppStatus Status, string? InstalledVersion,
-    bool UpdateCheckFailed = false);
+    bool UpdateCheckFailed = false)
+{
+    /// <summary>
+    /// The installed version to show. A release records its tag, which already starts with a "v", and a build from
+    /// source records a commit, which has no use for one.
+    /// </summary>
+    public string VersionText => InstalledVersion switch
+    {
+        null or "" => "?",
+        [>= '0' and <= '9', ..] version when version.Contains('.') => "v" + version,
+        var version => version
+    };
+}
 
 /// <summary>
 /// Joins the catalog with installed manifests to compute each app's status. Update detection is

@@ -442,8 +442,8 @@ public sealed class AppManagerApp
 
         var status = v.Status switch
         {
-            AppStatus.Installed => $"<p><b><span style=\"color: lime\">● Installed</span></b> v{Esc(v.InstalledVersion ?? "?")}</p>",
-            AppStatus.UpdateAvailable => $"<p><b><span style=\"color: yellow\">▲ Update available</span></b> (installed v{Esc(v.InstalledVersion ?? "?")})</p>",
+            AppStatus.Installed => $"<p><b><span style=\"color: lime\">● Installed</span></b> {Esc(v.VersionText)}</p>",
+            AppStatus.UpdateAvailable => $"<p><b><span style=\"color: yellow\">▲ Update available</span></b> (installed {Esc(v.VersionText)})</p>",
             _ => "<p><span style=\"color: grey\">○ Not installed</span></p>",
         };
         sb.Append(status);
